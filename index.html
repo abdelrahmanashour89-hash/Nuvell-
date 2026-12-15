@@ -1581,7 +1581,7 @@
           </div>
         </div>
 
-        <button type="submit" class="w-full py-3.5 rounded-full bg-nuvell-obsidian text-white font-extrabold hover:bg-nuvell-bronze transition shadow-lg">
+        <button type="submit" id="submit-order-btn" class="w-full py-3.5 rounded-full bg-nuvell-obsidian text-white font-extrabold hover:bg-nuvell-bronze transition shadow-lg">
           تأكيد الطلب الآن
         </button>
       </form>
@@ -1789,7 +1789,8 @@
       instagramUrl: 'https://www.instagram.com/nuvell12?evlk=MW1jcno3NG92NTJnbQ==',
       instapayNumber: '01102589166',
       cashWalletNumber: '01102589166',
-      freeShippingThreshold: 500
+      freeShippingThreshold: 500,
+      googleSheetsWebhookUrl: 'https://script.google.com/macros/s/AKfycbx6QplK_BtCer8g92XJW-vnjjjK0AooMQGZtRllK7nKQdWhDlAp1Wghdl8qqxKrsPf/exec'
     };
 
     const PROMO_CODES = {
@@ -1827,6 +1828,20 @@
           gtag('event', eventName, params);
         }
       } catch (e) {}
+    }
+
+    function sendOrderToGoogleSheets(orderData) {
+      if (!NUVELL_CONFIG.googleSheetsWebhookUrl) return;
+      try {
+        fetch(NUVELL_CONFIG.googleSheetsWebhookUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(orderData)
+        }).catch(err => console.error('Sheet sync error:', err));
+      } catch (e) {
+        console.error(e);
+      }
     }
 
     function loadData(key, fallback) {
@@ -2221,6 +2236,14 @@
       const totals = updateCheckoutTotals();
 
       const ref = 'NVL-' + Math.floor(10000 + Math.random() * 90000);
+      const nowFormatted = new Date().toLocaleString('ar-EG', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+
       const newOrder = {
         ref,
         userId: currentUser ? currentUser.id : 'guest',
@@ -2242,6 +2265,20 @@
       orders.unshift(newOrder);
       saveData(STORAGE_KEYS.ORDERS, orders);
       trackEvent('purchase', { transaction_id: ref, currency: 'EGP', value: totals.total, shipping: totals.shipping });
+
+      // إرسال بيانات الطلب تلقائيًا إلى Google Sheets
+      const itemsSummary = cart.map(i => `${i.name} (×${i.qty})`).join(' + ');
+      sendOrderToGoogleSheets({
+        date: nowFormatted,
+        ref: ref,
+        name: name,
+        phone: "'" + phone,
+        gov: govName,
+        address: address,
+        items: itemsSummary + (activePromo ? ` [كود: ${activePromo.code}]` : ''),
+        payment: payment,
+        total: `${totals.total} ج.م`
+      });
 
       document.getElementById('order-ref').textContent = ref;
       document.getElementById('track-new-order-btn').onclick = () => {
